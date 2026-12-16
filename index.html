@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turuncu çiçek</title>
+<meta name="claude:search" content="A WebGL generative-art bouquet of orange six-petal poppy-like flowers built from hundreds of thousands of tiny glowing points and fine hair lines on a black background. The flowers breathe, ripple and shimmer slowly and turn gently with the pointer, with a date fading in below. It resembles the coded flower trend shared on social media.">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #tarih{position:fixed;left:0;right:0;bottom:7vh;text-align:center;pointer-events:none;
+    font:600 clamp(22px,6vw,38px)/1.2 Georgia,serif;color:#ffe2c2;letter-spacing:.04em;
+    text-shadow:0 0 14px rgba(255,130,30,.9),0 0 32px rgba(255,90,10,.6);opacity:0;transition:opacity 3s}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="tarih"></div>
+<script>
+{
+/* ===== Değiştirilebilir ayarlar ===== */
+const TARIH = "20.10.2026";        // altta beliren yazı ("" yazarsan çıkmaz)
+const RENK = {
+  sari:  [1.00, 0.84, 0.12],       // yaprak dibi
+  turuncu:[1.00, 0.46, 0.05],      // asıl renk
+  kizil: [0.86, 0.20, 0.05],       // yaprak ucu
+  kenar: [0.62, 0.07, 0.05],       // koyu kırmızı dış çizgi
+  kahve: [0.30, 0.12, 0.04],       // göbek halkası
+  gobek: [1.00, 0.92, 0.18],       // sarı göbek
+};
+/* ==================================== */
+
+const TAU = Math.PI * 2;
+const cv = document.getElementById('gl');
+const gl = cv.getContext('webgl', { antialias: true, alpha: false });
+
+let seed = 20102026;
+const rand = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+const rnd = (a, b) => a + rand() * (b - a);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const unit = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const crossP = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+// her nokta: konum(3) renk(3) kıl vektörü(3) tohum(1) uç mu(1)
+const DOTS = [], HAIRS = [], LINKS = [], samples = [];
+const add = (arr, p, c, v, s, tip) => arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], s, tip);
+
+function basis(center, axis) {
+  const Z = unit(axis);
+  let X = crossP([0, 1, 0], Z); if (Math.hypot(...X) < 1e-3) X = [1, 0, 0]; X = unit(X);
+  const Y = crossP(Z, X);
+  const map = p => [0, 1, 2].map(i => X[i] * p[0] + Y[i] * p[1] + Z[i] * p[2]);
+  return { at: p => map(p).map((v, i) => v + center[i]), dir: map };
+}
+
+// Gelincik benzeri, 6 geniş yuvarlak yapraklı çiçek (Gürkan'ın çizimi)
+function flower(center, axis, L) {
+  const B = basis(center, axis), base = rnd(0, TAU);
+  const r0 = 0.2 * L;                                   // yaprakların başladığı yarıçap (göbek dışarıda kalır)
+  for (let layer = 0; layer < 2; layer++) for (let k = 0; k < 3; k++) {
+    const az = base + k * TAU / 3 + (layer ? TAU / 6 : 0) + rnd(-.1, .1);
+    const len = L * rnd(.9, 1.02), W = len * rnd(.5, .58);
+    const cup = rnd(.22, .32) - layer * .08, curl = rnd(.12, .22), wav = rnd(0, TAU);
+    const ca = Math.cos(az), sa = Math.sin(az);
+    const width = u => W * Math.sqrt(clamp(1 - ((u - .56) / .46) ** 2)) ;
+    const pos = (u, v) => {
+      const w = width(u), r = r0 + u * len;
+      const ruffle = .03 * len * Math.sin(v * 5 + wav + u * 6) * ease(.5, 1, u);
+      const z = cup * len * u * u - curl * w * v * v + ruffle - layer * .03 * L;
+      const side = v * w;
+      return [ca * r - sa * side, sa * r + ca * side, z];
+    };
+    const streak = rnd(18, 30);
+    const N = layer ? 15000 : 13000;
+    for (let i = 0; i < N; i++) {
+      const u = rand() ** .8, v = rnd(-1, 1), av = Math.abs(v);
+      if (width(u) <= 0) continue;
+      const P = pos(u, v);
+      let c = u < .38 ? lerp(RENK.sari, RENK.turuncu, ease(0, .38, u)) : lerp(RENK.turuncu, RENK.kizil, ease(.38, 1, u) * .85);
+      if (Math.sin(v * streak + u * 3) > .9 && u < .7) c = lerp(c, RENK.sari, .35);   // çizimdeki sarı ışınlar
+      const rim = Math.max(ease(.9, 1, av), ease(.94, 1, ((u - .56) / .46) ** 2 + av * av * .0));
+      c = lerp(c, RENK.kenar, rim * .9);
+      let sh = (.72 + .38 * (1 - av) * (.6 + .4 * u)) * rnd(.82, 1.12) * (layer ? 1 : .86);
+      if (rand() < .045) sh *= 1.55;                                                    // pırıltı
+      c = c.map(x => Math.min(1, x * sh));
+      const W3 = B.at(P);
+      add(DOTS, W3, c, [0, 0, 0], rand(), 0);
+      if (i % 16 === 0) samples.push(W3);
+    }
+    // kenar tüyleri (videodaki ışıltı)
+    for (let i = 0; i < 900; i++) {
+      const u = .05 + .95 * rand() ** .6;
+      const edge = width(u) / W > .2 && rand() < .55 ? (rand() < .5 ? -1 : 1) : null;
+      const v = edge ?? rnd(-.9, .9), uu = edge ? u : 1;
+      const P = pos(uu, v), Q = pos(Math.min(1.02, uu + .03), v * 1.25);
+      let d = unit([Q[0] - P[0] + rnd(-.03, .03), Q[1] - P[1] + rnd(-.03, .03), Q[2] - P[2] + rnd(-.03, .03)]);
+      const l = len * rnd(.03, .08) * (rand() < .08 ? 2 : 1), s = rand();
+      const p = B.at(P), dv = B.dir(d).map(x => x * l);
+      add(HAIRS, p, [1, .7, .45], dv, s, 0); add(HAIRS, p, [1, .95, .85], dv, s, 1);
+    }
+  }
+  // sarı göbek
+  for (let i = 0; i < 6000; i++) {
+    const rr = .16 * L * Math.sqrt(rand()), th = rnd(0, TAU), z = .04 * L * (1 - (rr / (.16 * L)) ** 2) + .02 * L;
+    const c = lerp(RENK.gobek, [1, 1, .6], rand() * .4).map(x => Math.min(1, x * rnd(.85, 1.1)));
+    add(DOTS, B.at([rr * Math.cos(th), rr * Math.sin(th), z]), c, [0, 0, 0], rand(), 0);
+  }
+  // kahverengi tüylü halka
+  for (let i = 0; i < 7000; i++) {
+    const rr = L * rnd(.15, .25), th = rnd(0, TAU), z = .03 * L + rnd(0, .02) * L;
+    add(DOTS, B.at([rr * Math.cos(th), rr * Math.sin(th), z]), lerp(RENK.kahve, [.08, .03, .01], rand()), [0, 0, 0], rand(), 0);
+  }
+  for (let i = 0; i < 700; i++) {
+    const th = rnd(0, TAU), rr = L * rnd(.17, .26), l = L * rnd(.03, .1), s = rand();
+    const p = B.at([rr * Math.cos(th), rr * Math.sin(th), .04 * L]);
+    const dv = B.dir(unit([Math.cos(th + rnd(-.3, .3)), Math.sin(th + rnd(-.3, .3)), rnd(.1, .6)])).map(x => x * l);
+    add(HAIRS, p, [.35, .14, .05], dv, s, 0); add(HAIRS, p, [.15, .06, .02], dv, s, 1);
+  }
+}
+
+function leaf(origin, axis, az, L) {
+  const B = basis(origin, axis), ca = Math.cos(az), sa = Math.sin(az), bend = rnd(.2, .5);
+  for (let i = 0; i < 6000; i++) {
+    const u = rand(), v = rnd(-1, 1), w = L * .13 * Math.sin(Math.PI * u ** .8);
+    const r = u * L, side = v * w, z = bend * L * u * u - .3 * w * v * v;
+    let c = lerp([.1, .26, .08], [.34, .54, .18], .25 + .5 * rand() * u); if (Math.abs(v) < .06) c = lerp(c, [.4, .6, .22], .6);
+    const p = B.at([ca * r - sa * side, sa * r + ca * side, z]);
+    add(DOTS, p, c.map(x => x * rnd(.8, 1.15)), [0, 0, 0], rand(), 0);
+    if (i % 16 === 0) samples.push(p);
+  }
+}
+
+function bud(center, axis, L) {
+  const B = basis(center, axis);
+  for (let i = 0; i < 8000; i++) {
+    const s = rand(), th = rnd(0, TAU), rib = Math.cos(3 * th);
+    const rad = .2 * L * Math.sin(Math.PI * s ** .7) ** .8 * (1 + .1 * rib);
+    let c = lerp([.28, .46, .14], lerp(RENK.turuncu, RENK.sari, .3), ease(.15, .75, s));
+    const p = B.at([rad * Math.cos(th), rad * Math.sin(th), s * L]);
+    add(DOTS, p, c.map(x => Math.min(1, x * rnd(.75, 1.15))), [0, 0, 0], rand(), 0);
+    if (i % 16 === 0) samples.push(p);
+    if (i % 24 === 0) { const sd = rand(), d = B.dir(unit([Math.cos(th), Math.sin(th), rnd(-.2, .5)])).map(x => x * L * rnd(.02, .05)); add(HAIRS, p, [1, .8, .5], d, sd, 0); add(HAIRS, p, [1, .95, .8], d, sd, 1); }
+  }
+}
+
+function stem(a, ctrl, b, rad) {
+  for (let i = 0; i < 4000; i++) {
+    const t = rand(), m = 1 - t, th = rnd(0, TAU);
+    const c = [0, 1, 2].map(q => m * m * a[q] + 2 * m * t * ctrl[q] + t * t * b[q]);
+    const p = [c[0] + Math.cos(th) * rad, c[1], c[2] + Math.sin(th) * rad];
+    const sh = (.35 + .65 * Math.max(0, Math.cos(th - 2.2))) * rnd(.8, 1.15);
+    add(DOTS, p, [.22 * sh, .44 * sh, .14 * sh], [0, 0, 0], rand(), 0);
+    if (i % 40 === 0) samples.push(p);
+  }
+}
+
+// sahne
+const root = [.1, -2.5, -.35];
+const F = [
+  { c: [-.62, 1.0, 0], a: [-.55, .3, .78], L: .88 },
+  { c: [.62, .1, .28], a: [.35, .05, .94], L: .95 },
+  { c: [-.55, -1.05, .12], a: [-.35, -.45, .82], L: .85 },
+];
+const BUD = { c: [.5, 1.35, -.3], a: [.25, .95, .15], L: .7 };
+for (const f of [...F, BUD]) {
+  const ax = unit(f.a);
+  stem(f.c, [f.c[0] - ax[0] * .7, f.c[1] - ax[1] * .7 - .3, f.c[2] - ax[2] * .7], root, .032);
+}
+leaf([.05, .7, -.3], [.2, .9, .3], .3, .85);
+leaf([.1, -.25, -.3], [-.1, .9, .3], 2.6, .8);
+leaf([.2, -.55, -.35], [.5, .7, .3], 0, .9);
+leaf([.1, -1.45, -.3], [-.5, .6, .4], 3.3, .75);
+bud(BUD.c, BUD.a, BUD.L);
+for (const f of F) flower(f.c, f.a, f.L);
+
+// arka plandaki yatay ince hatlar
+{
+  const bins = new Map(), bh = .022;
+  samples.forEach((p, i) => { const k = Math.floor(p[1] / bh); if (!bins.has(k)) bins.set(k, []); bins.get(k).push(i); });
+  let made = 0, guard = 0;
+  while (made < 6000 && guard++ < 200000) {
+    const a = samples[rand() * samples.length | 0];
+    const row = bins.get(Math.floor(a[1] / bh) + (rand() * 3 | 0) - 1); if (!row) continue;
+    const b = samples[row[rand() * row.length | 0]], dx = Math.abs(a[0] - b[0]);
+    if (dx < .25 || dx > 1.3) continue;
+    const z = Math.min(a[2], b[2]) - rnd(.2, .5), g = rnd(.3, .9), c = [g, g * .95, g * .93];
+    add(LINKS, [a[0], a[1], z], c, [0, 0, 0], rand(), 0); add(LINKS, [b[0], b[1], z], c, [0, 0, 0], rand(), 0);
+    made++;
+  }
+}
+
+const VS = `
+attribute vec3 aP, aC, aV; attribute vec2 aS;
+uniform mat3 uR; uniform float uT, uF, uA, uPs, uAl, uB, uH, uGrow;
+varying vec4 vC;
+vec3 drift(vec3 p, float t){
+  return vec3(sin(p.y*2.0+t*.5)+.6*sin(p.z*3.0+p.x*1.4+t*.35),
+              sin(p.x*2.1+t*.45+1.7)+.6*sin(p.z*2.6-t*.4+p.y),
+              sin(p.x*2.8+p.y*1.2+t*.42)+.6*sin(p.y*2.4-t*.5));
+}
+void main(){
+  float s=aS.x, tip=aS.y;
+  vec3 p=aP;
+  p+=.045*drift(p,uT);
+  p+=.012*drift(p*3.7+4.,uT*1.9);
+  p+=.0035*vec3(sin(uT*2.3+s*90.),cos(uT*2.9+s*70.),sin(uT*1.7+s*50.));
+  vec3 hv=aV*uH*(.7+.5*sin(uT*1.4+s*40.));
+  hv+=length(aV)*.4*vec3(sin(uT*2.1+s*61.),cos(uT*1.7+s*47.),sin(uT*1.3+s*29.));
+  p+=tip*hv;
+  float g=clamp(uGrow*1.6-s*.6,0.,1.);          // açılışta noktalar dağınıktan yerine toplanır
+  p=mix(p+vec3(sin(s*311.),cos(s*173.),sin(s*97.))*2.5,p,g*g*(3.-2.*g));
+  vec3 q=uR*p; float w=6.-q.z;
+  gl_Position=vec4(q.x*uF/uA,(q.y+.22)*uF,(-q.z*.15-uB)*w,w);
+  gl_PointSize=uPs*6./w;
+  vC=vec4(aC,uAl*(1.-.45*tip)*g);
+}`;
+const FS = `precision mediump float; varying vec4 vC; void main(){ if(vC.a<.01) discard; gl_FragColor=vC; }`;
+const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+const A = {}, U = {};
+for (const n of ['aP', 'aC', 'aV', 'aS']) A[n] = gl.getAttribLocation(prog, n);
+for (const n of ['uR', 'uT', 'uF', 'uA', 'uPs', 'uAl', 'uB', 'uH', 'uGrow']) U[n] = gl.getUniformLocation(prog, n);
+const mk = arr => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; };
+const BUF = { dots: mk(DOTS), hairs: mk(HAIRS), links: mk(LINKS) };
+const use = o => {
+  gl.bindBuffer(gl.ARRAY_BUFFER, o.b);
+  [['aP', 3, 0], ['aC', 3, 12], ['aV', 3, 24], ['aS', 2, 36]].forEach(([n, k, off]) => { gl.enableVertexAttribArray(A[n]); gl.vertexAttribPointer(A[n], k, gl.FLOAT, false, 44, off); });
+};
+
+const resize = () => { const d = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * d; cv.height = innerHeight * d; gl.viewport(0, 0, cv.width, cv.height); };
+addEventListener('resize', resize); resize();
+
+const m = { x: 0, y: 0, tx: 0, ty: 0 };
+addEventListener('pointermove', e => { m.tx = e.clientX / innerWidth * 2 - 1; m.ty = e.clientY / innerHeight * 2 - 1; });
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t = 0, last = performance.now(), grow = still ? 1 : 0, t0 = null;
+
+function loop(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!still) t += dt;
+  if (t0 === null) t0 = now; if (!still) grow = Math.min(1, (now - t0) / 5000);
+  if (grow > .85 && TARIH) { const el = document.getElementById('tarih'); if (!el.textContent) { el.textContent = TARIH; el.style.opacity = 1; } }
+  m.x += (m.tx - m.x) * .05; m.y += (m.ty - m.y) * .05;
+  const ay = Math.sin(t * .23) * .1 + m.x * .28, ax = Math.sin(t * .17 + 1) * .04 + m.y * .16;
+  const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+  const asp = cv.width / cv.height;
+  gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  gl.uniformMatrix3fv(U.uR, false, [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy]);
+  gl.uniform1f(U.uT, t); gl.uniform1f(U.uA, asp); gl.uniform1f(U.uGrow, grow);
+  gl.uniform1f(U.uF, Math.min(2.6, 6 * asp / 2.05));
+  gl.uniform1f(U.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
+  gl.uniform1f(U.uH, 1 + .45 * Math.sin(t * .55));
+  gl.disable(gl.BLEND); gl.uniform1f(U.uAl, 1); gl.uniform1f(U.uB, 0);
+  use(BUF.dots); gl.drawArrays(gl.POINTS, 0, BUF.dots.n);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+  gl.uniform1f(U.uAl, .2); use(BUF.links); gl.drawArrays(gl.LINES, 0, BUF.links.n);
+  gl.uniform1f(U.uAl, .7); gl.uniform1f(U.uB, .004); use(BUF.hairs); gl.drawArrays(gl.LINES, 0, BUF.hairs.n);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
