@@ -37,7 +37,8 @@
 {
 /* ===== Değiştirilebilir ayarlar ===== */
 const TARIH = "20.10.2026";        // altta beliren yazı ("" yazarsan çıkmaz)
-const SARKI = "nyuo9-OjNNg";       // YouTube video kimliği (Arctic Monkeys - I Wanna Be Yours)
+const SARKI = "SCr2nU3CLzE";       // YouTube video kimliği (Adele - Lovesong)
+const BASLA = 33;                  // şarkının kaçıncı saniyeden başlayacağı
 const RENK = {
   sari:  [1.00, 0.84, 0.12],       // yaprak dibi
   turuncu:[1.00, 0.46, 0.05],      // asıl renk
@@ -261,8 +262,8 @@ document.getElementById('giris').addEventListener('click', e => {
   basla = true;
   if (SARKI) {
     const k = document.createElement('div'); k.id = 'kart';
-    k.innerHTML = `<iframe allow="autoplay; encrypted-media" src="https://www.youtube-nocookie.com/embed/${SARKI}?autoplay=1&loop=1&playlist=${SARKI}&playsinline=1"></iframe>
-      <div><b>I Wanna Be Yours</b><span>Arctic Monkeys</span><div class="bars"><i></i><i></i><i></i><i></i></div></div>`;
+    k.innerHTML = `<iframe allow="autoplay; encrypted-media" src="https://www.youtube-nocookie.com/embed/${SARKI}?autoplay=1&start=${BASLA}&loop=1&playlist=${SARKI}&playsinline=1"></iframe>
+      <div><b>Lovesong</b><span>Adele</span><div class="bars"><i></i><i></i><i></i><i></i></div></div>`;
     document.body.appendChild(k); requestAnimationFrame(() => k.style.opacity = 1);
   }
 });
